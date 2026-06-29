@@ -1,0 +1,68 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# 런타임·생성 데이터 (스크립트로 재생성)
+data/uploads/*
+data/outputs/*
+data/chroma/*
+data/qdrant/*
+data/fastembed/*
+data/forms/*.pdf
+!**/.gitkeep
+
+# 평가 산출물 (재생성)
+backend/eval/report.json
+
+# 임시·스크래치 파일
+backend/_*.py
+backend/_*.json
+backend/_*.png
+*.local
+
+# 기획 문서 원본·양식 템플릿 (루트, 로컬 보관·저장소 제외)
+/최종기획서*
+/기획서_템플릿.*
+/*요구사항정의서*
+/*테이블명세서*
+/*테이블 명세서*
+/*WBS*
+/*빅데이터분석정의서*
+/*데이터베이스요구사항분석서*
+
+# 임시 렌더링 환경 (mermaid/playwright)
+.mmd-tmp/
+.shots-tmp/
+
+# 외부 다운로드 자료·추출 텍스트 (외부 출처, 로컬 보관)
+/대한조선_강의자료/
+/data/knowledge/대한조선강의자료/
+/data/forms/한국선급/
+
+# 환경변수 (DB 비밀번호 등 — 절대 커밋 금지)
+backend/.env
+.env
+
+# === 추가: 사용자/회사 실제 데이터 (개인정보·대용량 — 절대 커밋 금지) ===
+data/knowledge/
+data/knowledge_user/
+data/
+
+# 백업 파일
+*.bak
+*.bak.*
+*.bak[0-9]*
+backend/app/*.bak*
+
+# 생성된 대용량 PDF (마크다운 원본만 커밋)
+docs/*.pdf
+
+# OS/에디터
+.DS_Store
