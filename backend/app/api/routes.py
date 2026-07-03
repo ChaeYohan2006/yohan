@@ -85,6 +85,8 @@ _DOWNLOADS = {
     "팀원별_코드딥다이브_뚝딱.pdf": "application/pdf",
     "뚝딱_마스터_인수인계.md": "text/markdown; charset=utf-8",
     "뚝딱_마스터_인수인계.pdf": "application/pdf",
+    "시연_거래명세서_빈양식.png": "image/png",
+    "시연_거래명세서_완성본.png": "image/png",
 }
 
 
