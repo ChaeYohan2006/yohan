@@ -87,6 +87,9 @@ _DOWNLOADS = {
     "뚝딱_마스터_인수인계.pdf": "application/pdf",
     "시연_거래명세서_빈양식.png": "image/png",
     "시연_거래명세서_완성본.png": "image/png",
+    "시연_UI_1_업로드.png": "image/png",
+    "시연_UI_2_컨셉.png": "image/png",
+    "시연_UI_3_미리보기.png": "image/png",
 }
 
 
