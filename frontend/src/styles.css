@@ -500,6 +500,12 @@ body {
 
 /* 지식 베이스(RAG) */
 .alert-ok { background: #eafaf0; color: #1e9e5a; border: 1px solid #bce8cf; }
+.alert-busy { background: #eef4fd; color: #2563eb; border: 1px solid #c5d9f7; display: flex; align-items: center; }
+.spin-sm {
+  display: inline-block; width: 14px; height: 14px; flex: 0 0 auto; margin-right: 9px; vertical-align: -2px;
+  border: 2px solid #c5d9f7; border-top-color: #2563eb;
+  border-radius: 50%; animation: gen-spin 0.7s linear infinite;
+}
 .cat-badge {
   display: inline-block; padding: 2px 9px; border-radius: 999px;
   background: #e7edfa; color: var(--navy); font-size: 12px; font-weight: 600;
@@ -546,6 +552,25 @@ body {
 .kb-upcat-in { border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font-size: 13px; font-family: inherit; min-width: 180px; }
 .kb-upcat-in:focus { outline: 2px solid var(--blue); border-color: transparent; }
 
+/* 에러 화면(전역 바운더리) */
+.errpage { min-height: 100vh; display: grid; place-items: center; background: linear-gradient(135deg, #eef2fb 0%, #f7f9fd 100%); padding: 24px; }
+.errpage-card { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 40px 36px; max-width: 460px; text-align: center; box-shadow: 0 12px 44px rgba(31,58,95,.12); }
+.errpage-emoji { font-size: 44px; }
+.errpage-card h1 { font-size: 22px; color: var(--navy); margin: 10px 0 6px; }
+.errpage-card p { color: var(--muted); font-size: 14px; margin: 0 0 6px; }
+.errpage-actions { display: flex; gap: 10px; justify-content: center; margin: 18px 0 10px; }
+.errpage-detail { font-size: 12px; color: #b5740a; background: #fef6e7; border-radius: 8px; padding: 8px 10px; word-break: break-all; }
+.errpage-foot { font-size: 12px; color: var(--green); margin-top: 12px; }
+
+/* 필드 인라인 오류/정상 (빨강/초록 글씨) */
+.field-err { color: #dc2626; font-size: 12.5px; margin: -6px 0 8px; }
+.field-ok { color: #1a8a4a; font-size: 12.5px; margin: -6px 0 8px; }
+
+/* 인라인 알림 배너 */
+.alert-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.alert-x { background: none; border: none; cursor: pointer; color: inherit; opacity: .6; font-size: 14px; padding: 0 2px; }
+.alert-x:hover { opacity: 1; }
+
 /* 페이지네이션 */
 .pager { display: flex; gap: 6px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
 .pg {
@@ -564,6 +589,8 @@ body {
   border: 1px solid var(--line); background: #fff; font-size: 13.5px; cursor: pointer;
 }
 .attach-btn:hover { border-color: var(--blue); color: var(--blue); }
+.attach-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.attach-list .attach-chip { margin-top: 0; }
 .attach-chip { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13.5px; }
 .attach-chip .tag { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
 .tag-save { background: #e7edfa; color: var(--navy); }

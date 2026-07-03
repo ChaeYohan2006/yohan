@@ -13,9 +13,9 @@ from app.config import settings
 _KN_EXTS = {".md", ".txt", ".pdf"}
 
 
-def _extract_text(path: Path) -> str:
-    """지식 파일 → 텍스트. md/txt는 그대로, pdf는 PyMuPDF로 텍스트 추출."""
-    if path.suffix.lower() == ".pdf":
+def _extract_pdf_fitz(path: Path) -> str:
+    """1차 추출기 — PyMuPDF(fitz). 대부분의 텍스트 PDF를 정상 처리."""
+    try:
         import fitz
 
         doc = fitz.open(path)
@@ -23,7 +23,40 @@ def _extract_text(path: Path) -> str:
             return "\n".join(page.get_text() for page in doc)
         finally:
             doc.close()
-    return path.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return ""
+
+
+def _extract_pdf_pdfplumber(path: Path) -> str:
+    """폴백 추출기 — pdfplumber. fitz가 텍스트를 못 뽑는 일부 PDF에 대비."""
+    try:
+        import pdfplumber
+
+        with pdfplumber.open(path) as pdf:
+            return "\n".join((page.extract_text() or "") for page in pdf.pages)
+    except Exception:
+        return ""
+
+
+def _extract_text(path: Path) -> str:
+    """지식 파일 → 텍스트.
+
+    md/txt는 그대로, PDF는 **PyMuPDF(fitz) 1차 → 비면 pdfplumber 폴백**.
+    실제 KR 규정 PDF 등은 fitz만으로 정상 추출되지만, fitz가 텍스트를 못 뽑는
+    PDF가 들어와도 폴백으로 안정적으로 처리한다(둘 다 실패 시 빈 문자열).
+    """
+    if path.suffix.lower() != ".pdf":
+        return path.read_text(encoding="utf-8", errors="ignore")
+    text = _extract_pdf_fitz(path)
+    if text.strip():
+        return text
+    text = _extract_pdf_pdfplumber(path)
+    if text.strip():
+        import logging
+
+        logging.getLogger("uvicorn.error").info(
+            "[extract] fitz 빈 결과 → pdfplumber 폴백 성공: %s", path.name)
+    return text
 from app.generation.generator import FieldGenerator
 from app.injection.injector import PDFInjector
 from app.parsing.parser import PDFParser

@@ -304,6 +304,25 @@ def update_password(email, password_hash):
         return False
 
 
+def update_name(email, name):
+    """표시 이름 변경. 성공 True. (_user_cache는 user_id만 저장 → 갱신 불필요)"""
+    if not enabled():
+        return False
+    email = (email or "").strip().lower()
+    name = (name or "").strip()
+    from sqlalchemy import text
+    try:
+        with _eng().begin() as c:
+            res = c.execute(
+                text("UPDATE users SET name=:n WHERE email=:e"),
+                {"n": name, "e": email},
+            )
+        return (res.rowcount or 0) > 0
+    except Exception as e:
+        log.warning("update_name 실패: %s", e)
+        return False
+
+
 def delete_account(email):
     """사용자와 종속 데이터(양식·문서·필드 등)를 FK 순서대로 영구 삭제. 성공 True."""
     if not enabled():

@@ -4,12 +4,16 @@ import {
   fetchRecent, fetchIndexStats, fetchSettings,
   fetchKnowledge, uploadKnowledge, deleteKnowledge, deleteKnowledgeBulk, extractKnowledge,
   knowledgeFileUrl, renameKnowledge,
-  login, signup, changePassword, deleteAccount, getUser, clearUser,
+  login, signup, changeName, changePassword, deleteAccount, getUser, setUser, clearUser,
 } from './api'
 
 const STEPS = ['양식 업로드', '컨셉 입력', '미리보기·다운로드']
 
 export default function App() {
+  // [임시 테스트] ?boom 으로 접속하면 강제 에러 → 에러 바운더리 화면 확인용 (테스트 후 제거)
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('boom')) {
+    throw new Error('테스트용 강제 오류 (?boom)')
+  }
   const [user, setUserState] = useState(getUser())
   const [view, setView] = useState('dashboard') // dashboard | create | manage
   const [docCount, setDocCount] = useState(null)
@@ -131,7 +135,12 @@ export default function App() {
         <Topbar user={user} onLogin={(m) => setAuthMode(m)} onLogout={() => { clearUser(); setUserState(null) }} />
 
         <div className="content">
-          {error && <div className="alert">⚠ {error}</div>}
+          {error && (
+            <div className="alert alert-banner">
+              <span>⚠ {error}</span>
+              <button className="alert-x" title="닫기" onClick={() => setError('')}>✕</button>
+            </div>
+          )}
 
           {view === 'dashboard' && <Dashboard user={user} onCreate={goCreate} onManage={goManage}
             onPreview={openPreview} onMenu={openMenu} refreshKey={refreshKey} />}
@@ -141,7 +150,7 @@ export default function App() {
 
           {view === 'knowledge' && <KnowledgeBase onPreview={openPreview} />}
           {view === 'settings' && <Settings />}
-          {view === 'mypage' && <MyPage />}
+          {view === 'mypage' && <MyPage user={user} onUpdate={(u) => { setUser(u); setUserState(u) }} />}
 
           {view === 'create' && (
             <div className="card-wrap">
@@ -465,6 +474,28 @@ function Login({ onLogin, initialMode, onClose, fullscreen }) {
 }
 
 /* ---------- 대시보드 ---------- */
+// 지식 베이스 허용 파일: 확장자(.md/.txt/.pdf) 또는 MIME(application/pdf, text/*).
+// 파일명 앞뒤 공백·대소문자에 강건하게 — 정상 PDF가 파일선택에서 거부되지 않도록.
+function isAllowedKbFile(f) {
+  if (!f) return false
+  const name = (f.name || '').trim()
+  if (/\.(md|markdown|txt|text|pdf)$/i.test(name)) return true
+  const t = (f.type || '').toLowerCase()
+  return t === 'application/pdf' || t.startsWith('text/')
+}
+
+// 한글 초성 검색: "뚝딱" → "ㄸㄸ". 파일 검색에서 초성만 쳐도 찾게 한다.
+const _CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'
+function chosungOf(s) {
+  let out = ''
+  for (const ch of (s || '')) {
+    const code = ch.charCodeAt(0)
+    if (code >= 0xAC00 && code <= 0xD7A3) out += _CHO[Math.floor((code - 0xAC00) / 588)]
+    else out += ch
+  }
+  return out
+}
+
 function fmtTime(iso) {
   if (!iso) return ''
   const d = new Date(iso)
@@ -579,9 +610,14 @@ function Dashboard({ user, onCreate, onManage, onPreview, onMenu, refreshKey }) 
 function DocManage({ onCreate, onPreview, onMenu, onDelete, refreshKey }) {
   const [docs, setDocs] = useState([])
   const [loaded, setLoaded] = useState(false)
+  const [page, setPage] = useState(1)
   useEffect(() => {
-    fetchRecent(50).then((r) => { setDocs(r.items || []); setLoaded(true) })
+    fetchRecent(100).then((r) => { setDocs(r.items || []); setLoaded(true); setPage(1) })
   }, [refreshKey])
+  const PER = 10
+  const totalPages = Math.max(1, Math.ceil(docs.length / PER))
+  const safePage = Math.min(page, totalPages)
+  const pageItems = docs.slice((safePage - 1) * PER, safePage * PER)
   return (
     <div className="dash">
       <h1 className="dash-title">문서 관리</h1>
@@ -597,14 +633,15 @@ function DocManage({ onCreate, onPreview, onMenu, onDelete, refreshKey }) {
             아직 생성한 문서가 없어요. <b>새 문서 작성</b>으로 시작하세요.
           </p>
         ) : (
+          <>
           <div className="doc-table-wrap">
             <table className="doc-table">
               <thead>
                 <tr><th>문서</th><th>필드</th><th>근거율</th><th>모델</th><th>상태</th><th>생성</th><th>받기</th><th>삭제</th></tr>
               </thead>
               <tbody>
-                {docs.map((d, i) => (
-                  <tr key={i}>
+                {pageItems.map((d, i) => (
+                  <tr key={d.form_id || i}>
                     <td className="doc-name">
                       📄 {d.form_id ? (
                         <span className="file-link" title="클릭: 미리보기 · 우클릭: 메뉴"
@@ -638,6 +675,19 @@ function DocManage({ onCreate, onPreview, onMenu, onDelete, refreshKey }) {
               </tbody>
             </table>
           </div>
+          {totalPages > 1 && (
+            <div className="pager">
+              <button className="pg" disabled={safePage === 1}
+                onClick={() => setPage(safePage - 1)}>‹</button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                <button key={p} className={`pg ${p === safePage ? 'on' : ''}`}
+                  onClick={() => setPage(p)}>{p}</button>
+              ))}
+              <button className="pg" disabled={safePage === totalPages}
+                onClick={() => setPage(safePage + 1)}>›</button>
+            </div>
+          )}
+          </>
         )}
       </section>
     </div>
@@ -671,7 +721,7 @@ function KnowledgeBase({ onPreview }) {
   useEffect(() => { load() }, [])
 
   async function uploadFiles(fileList) {
-    const arr = [...(fileList || [])].filter((f) => /\.(md|txt|pdf)$/i.test(f.name))
+    const arr = [...(fileList || [])].filter(isAllowedKbFile)
     if (!arr.length) { setErr('md·txt·PDF 파일만 올릴 수 있어요.'); return }
     const c = cat.trim()
     const upCat = (c === '' || c === '전체' || c === '기본') ? '' : c
@@ -684,7 +734,7 @@ function KnowledgeBase({ onPreview }) {
     setMsg(`${ok}/${arr.length}개 추가 완료${ok < arr.length ? ` (실패 ${arr.length - ok})` : ''}`)
     await load(); setBusy(false)
   }
-  function onPick(e) { const fs = e.target.files; e.target.value = ''; uploadFiles(fs) }
+  function onPick(e) { const fs = [...e.target.files]; e.target.value = ''; uploadFiles(fs) }
 
   // 폴더 드롭 지원: 디렉터리 엔트리를 재귀로 순회해 파일을 모은다
   function entriesToFiles(entries) {
@@ -758,10 +808,12 @@ function KnowledgeBase({ onPreview }) {
   const knownCats = Array.from(new Set([...(data?.categories || []), ...items.map(catOf)]))
   const cw = cat.trim()
   const upCatLabel = (cw === '' || cw === '전체' || cw === '기본') ? '기본' : cw
-  const q = query.trim().toLowerCase()
+  const qraw = query.trim()
+  const q = qraw.toLowerCase()
+  const qCho = qraw.length > 0 && /^[ㄱ-ㅎ]+$/.test(qraw)  // 순수 초성만 입력했나
   const filtered = items.filter((it) =>
     (cw === '' || cw === '전체' || catOf(it) === cw) &&
-    (!q || it.name.toLowerCase().includes(q)))
+    (!q || it.name.toLowerCase().includes(q) || (qCho && chosungOf(it.name).includes(qraw))))
 
   const PER = 10
   const totalPages = Math.max(1, Math.ceil(filtered.length / PER))
@@ -789,7 +841,11 @@ function KnowledgeBase({ onPreview }) {
       </p>
 
       {err && <div className="alert">⚠ {err}</div>}
-      {msg && <div className="alert alert-ok">✓ {msg}</div>}
+      {msg && (
+        <div className={`alert ${busy ? 'alert-busy' : 'alert-ok'}`}>
+          {busy ? <span className="spin-sm" /> : '✓ '}{msg}
+        </div>
+      )}
 
       <section className="kb-stats">
         <div className="kb-stat"><b>{items.length}</b><span>내 문서</span></div>
@@ -802,10 +858,19 @@ function KnowledgeBase({ onPreview }) {
         <div className="kb-toolbar">
           <input className="kb-search" placeholder="🔍 파일 검색…"
             value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }} />
-          <input className="kb-cat" list="kb-cats" placeholder="📂 전체 카테고리"
-            value={cat} onChange={(e) => { setCat(e.target.value); setPage(1) }} />
-          <datalist id="kb-cats">{knownCats.map((c) => <option key={c} value={c} />)}</datalist>
-          {cw && <button className="kb-cat-clear" title="전체 보기" onClick={() => setCat('')}>✕</button>}
+          <select className="kb-cat" value={knownCats.includes(cat) || cat === '' ? cat : '__custom__'}
+            onChange={(e) => {
+              const v = e.target.value
+              if (v === '__new__') {
+                const nn = (window.prompt('새 카테고리 이름을 입력하세요') || '').trim()
+                if (nn) { setCat(nn); setPage(1) }
+              } else if (v !== '__custom__') { setCat(v); setPage(1) }
+            }}>
+            <option value="">📂 전체 카테고리</option>
+            {knownCats.map((c) => <option key={c} value={c}>{c}</option>)}
+            {cat && !knownCats.includes(cat) && <option value="__custom__">{cat} (현재)</option>}
+            <option value="__new__">+ 새 카테고리…</option>
+          </select>
           <span className="kb-toolbar-sp" />
           {selected.size > 0 && (
             <button className="btn ghost" style={{ padding: '8px 14px' }} disabled={busy}
@@ -821,7 +886,10 @@ function KnowledgeBase({ onPreview }) {
           <label className="kb-drop-link">{busy ? '처리 중…' : '＋ 파일 선택'}
             <input type="file" accept=".md,.txt,.pdf" multiple hidden disabled={busy} onChange={onPick} />
           </label>
-          <span className="hint">md·txt·PDF · 한꺼번에 인덱싱 (상단 카테고리 박스로 분류·필터)</span>
+          <label className="kb-drop-link">＋ 폴더 선택
+            <input type="file" webkitdirectory="" directory="" multiple hidden disabled={busy} onChange={onPick} />
+          </label>
+          <span className="hint">md·txt·PDF · 폴더째도 OK · 한꺼번에 인덱싱 (상단 카테고리로 분류·필터)</span>
         </div>
         <h2 style={{ marginTop: 14 }}>내 지식 문서 ({filtered.length}{filtered.length !== items.length ? `/${items.length}` : ''})</h2>
         {!data ? (
@@ -936,38 +1004,85 @@ function Settings() {
 }
 
 /* ---------- 비밀번호 변경 ---------- */
+function NameChange({ user, onUpdate }) {
+  const [name, setName] = useState(user?.name || '')
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  async function submit(e) {
+    e.preventDefault()
+    setMsg(null)
+    const nm = name.trim()
+    if (!nm) { setMsg({ ok: false, text: '이름을 입력하세요.' }); return }
+    if (nm === (user?.name || '')) { setMsg({ ok: false, text: '기존 이름과 동일합니다.' }); return }
+    setBusy(true)
+    try {
+      const r = await changeName(nm)
+      onUpdate({ ...user, name: r.name })
+      setMsg({ ok: true, text: '이름이 변경되었습니다.' })
+    } catch (e) { setMsg({ ok: false, text: e.message }) } finally { setBusy(false) }
+  }
+  return (
+    <section className="recent" style={{ marginTop: 18, background: '#f7f9fc', borderColor: '#e5e9f2' }}>
+      <h2>이름 변경</h2>
+      <form onSubmit={submit} style={{ maxWidth: 360 }}>
+        <label className="field-label">표시 이름</label>
+        <input className="login-input" value={name} maxLength={50} placeholder="표시할 이름"
+          onChange={(e) => setName(e.target.value)} />
+        {msg && <div className={msg.ok ? 'hint' : 'alert'} style={{ marginTop: 8 }}>{msg.ok ? '✓ ' : '⚠ '}{msg.text}</div>}
+        <button className="btn" style={{ marginTop: 10 }} disabled={busy || !name.trim()}>{busy ? '변경 중…' : '이름 변경'}</button>
+      </form>
+    </section>
+  )
+}
+
 function PasswordChange() {
   const [cur, setCur] = useState('')
   const [nw, setNw] = useState('')
   const [nw2, setNw2] = useState('')
   const [msg, setMsg] = useState(null)
+  const [curErr, setCurErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const eyeProps = { show: showAll, onToggleShow: () => setShowAll((v) => !v) }
+  // 실시간 검증(입력하는 동안)
+  const nwShort = nw.length > 0 && nw.length < 8
+  const nwSame = nw.length > 0 && nw === cur  // 현재 비밀번호와 동일
+  const nw2Match = nw.length >= 8 && !nwSame && nw2.length > 0 && nw === nw2
+  const nw2Mismatch = nw2.length > 0 && nw !== nw2
+  const valid = cur.length > 0 && nw.length >= 8 && !nwSame && nw === nw2
   async function submit(e) {
     e.preventDefault()
-    setMsg(null)
-    if (nw.length < 8) { setMsg({ ok: false, text: '새 비밀번호는 8자 이상이어야 합니다.' }); return }
-    if (nw !== nw2) { setMsg({ ok: false, text: '새 비밀번호가 일치하지 않습니다.' }); return }
+    setMsg(null); setCurErr('')
+    if (!valid) return  // 인라인 메시지가 이미 안내(버튼도 비활성)
     setBusy(true)
     try {
       await changePassword(cur, nw)
       setMsg({ ok: true, text: '비밀번호가 변경되었습니다.' })
       setCur(''); setNw(''); setNw2('')
-    } catch (e) { setMsg({ ok: false, text: e.message }) } finally { setBusy(false) }
+    } catch (e) {
+      // 현재 비밀번호 불일치 → 해당 칸 아래 인라인 빨간 글씨
+      if (/현재 비밀번호|올바르지|일치하지/.test(e.message)) setCurErr('비밀번호가 일치하지 않습니다')
+      else setMsg({ ok: false, text: e.message })
+    } finally { setBusy(false) }
   }
   return (
     <section className="recent" style={{ marginTop: 18, background: '#f7f9fc', borderColor: '#e5e9f2' }}>
       <h2>비밀번호 변경</h2>
       <form onSubmit={submit} style={{ maxWidth: 360 }}>
         <label className="field-label">현재 비밀번호</label>
-        <PasswordInput {...eyeProps} required value={cur} onChange={(e) => setCur(e.target.value)} />
+        <PasswordInput {...eyeProps} required value={cur}
+          onChange={(e) => { setCur(e.target.value); setCurErr('') }} />
+        {curErr && <div className="field-err">{curErr}</div>}
         <label className="field-label">새 비밀번호 (8자 이상)</label>
         <PasswordInput {...eyeProps} required minLength={8} value={nw} onChange={(e) => setNw(e.target.value)} />
+        {nwShort && <div className="field-err">8자 이상이어야 합니다</div>}
+        {!nwShort && nwSame && <div className="field-err">이전 비밀번호는 사용할 수 없습니다</div>}
         <label className="field-label">새 비밀번호 확인</label>
         <PasswordInput {...eyeProps} required value={nw2} onChange={(e) => setNw2(e.target.value)} />
+        {nw2Match && <div className="field-ok">맞는 비번입니다</div>}
+        {nw2Mismatch && <div className="field-err">새 비밀번호가 일치하지 않습니다</div>}
         {msg && <div className={msg.ok ? 'hint' : 'alert'} style={{ marginTop: 8 }}>{msg.ok ? '✓ ' : '⚠ '}{msg.text}</div>}
-        <button className="btn" style={{ marginTop: 10 }} disabled={busy || !cur || !nw}>{busy ? '변경 중…' : '비밀번호 변경'}</button>
+        <button className="btn" style={{ marginTop: 10 }} disabled={busy || !valid}>{busy ? '변경 중…' : '비밀번호 변경'}</button>
       </form>
     </section>
   )
@@ -977,11 +1092,12 @@ function PasswordChange() {
 function AccountDelete() {
   const [pw, setPw] = useState('')
   const [err, setErr] = useState('')
+  const [pwErr, setPwErr] = useState('')
   const [busy, setBusy] = useState(false)
   async function onDelete(e) {
     e.preventDefault()
-    setErr('')
-    if (!pw) { setErr('비밀번호를 입력하세요.'); return }
+    setErr(''); setPwErr('')
+    if (!pw) return
     if (!window.confirm('정말로 계정을 영구 삭제하시겠습니까?\n작성한 양식·문서가 모두 삭제되며 되돌릴 수 없습니다.')) return
     setBusy(true)
     try {
@@ -989,7 +1105,11 @@ function AccountDelete() {
       alert('계정이 영구 삭제되었습니다.')
       clearUser()
       window.location.reload()
-    } catch (e) { setErr(e.message) } finally { setBusy(false) }
+    } catch (e) {
+      // 비밀번호 불일치 → 해당 칸 아래 인라인 빨간 글씨(위 비밀번호 변경과 동일)
+      if (/비밀번호|올바르지|일치하지/.test(e.message)) setPwErr('비밀번호가 일치하지 않습니다')
+      else setErr(e.message)
+    } finally { setBusy(false) }
   }
   return (
     <section className="recent set-secure" style={{ marginTop: 18, borderColor: '#fca5a5', background: '#fef2f2' }}>
@@ -997,7 +1117,8 @@ function AccountDelete() {
         <h2 style={{ color: '#dc2626', marginBottom: 6 }}>위험 구역 · 계정 삭제</h2>
         <p className="hint" style={{ marginBottom: 10 }}>계정과 내가 만든 모든 양식·문서가 영구 삭제됩니다. 되돌릴 수 없습니다.</p>
         <label className="field-label">비밀번호 확인</label>
-        <PasswordInput value={pw} onChange={(e) => setPw(e.target.value)} />
+        <PasswordInput value={pw} onChange={(e) => { setPw(e.target.value); setPwErr('') }} />
+        {pwErr && <div className="field-err">{pwErr}</div>}
         {err && <div className="alert" style={{ marginTop: 8 }}>⚠ {err}</div>}
         <button className="btn" style={{ marginTop: 10, background: '#dc2626' }} disabled={busy || !pw}>{busy ? '삭제 중…' : '계정 영구 삭제'}</button>
       </form>
@@ -1006,11 +1127,12 @@ function AccountDelete() {
 }
 
 /* ---------- 마이페이지 ---------- */
-function MyPage() {
+function MyPage({ user, onUpdate }) {
   return (
     <div className="dash">
       <h1 className="dash-title">마이페이지</h1>
-      <p className="dash-sub">계정 정보 관리 — 비밀번호 변경 및 회원 탈퇴</p>
+      <p className="dash-sub">계정 정보 관리 — 이름·비밀번호 변경 및 회원 탈퇴</p>
+      <NameChange user={user} onUpdate={onUpdate} />
       <PasswordChange />
       <AccountDelete />
     </div>
@@ -1086,27 +1208,49 @@ function GeneratingOverlay({ filename, fields }) {
 function ConceptStep({ form, concept, setConcept, onGenerate, onBack, onPrev, loading, onPreview, onRename }) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(form.filename)
-  // 참고 자료 첨부
+  // 참고 자료 첨부 (여러 개 + 드래그앤드롭)
   const [saveToKb, setSaveToKb] = useState(false)
-  const [attach, setAttach] = useState(null) // { name, text?, saved? }
+  const [attachList, setAttachList] = useState([]) // [{ name, text?, saved }]
   const [attaching, setAttaching] = useState(false)
   const [attachErr, setAttachErr] = useState('')
+  const [adrag, setAdrag] = useState(false)
 
-  async function onAttach(e) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
+  async function addFiles(fileList) {
+    const arr = [...(fileList || [])].filter(isAllowedKbFile)
+    if (!arr.length) { setAttachErr('md·txt·PDF 파일만 첨부할 수 있어요.'); return }
     setAttachErr(''); setAttaching(true)
-    try {
-      if (saveToKb) {
-        const r = await uploadKnowledge(file)
-        setAttach({ name: r.name, saved: true })
-      } else {
-        const r = await extractKnowledge(file)
-        setAttach({ name: r.name, text: r.text, saved: false })
-      }
-    } catch (e) { setAttachErr(e.message) } finally { setAttaching(false) }
+    for (const file of arr) {
+      try {
+        if (saveToKb) {
+          const r = await uploadKnowledge(file)
+          setAttachList((l) => (l.some((a) => a.name === r.name && a.saved) ? l : [...l, { name: r.name, saved: true }]))
+        } else {
+          const r = await extractKnowledge(file)
+          setAttachList((l) => (l.some((a) => a.name === r.name && !a.saved) ? l : [...l, { name: r.name, text: r.text, saved: false, file }]))
+        }
+      } catch (e) { setAttachErr(`${file.name}: ${e.message}`) }
+    }
+    setAttaching(false)
   }
+  function onAttachPick(e) { const fs = [...e.target.files]; e.target.value = ''; addFiles(fs) }
+  function onAttachDrop(e) { e.preventDefault(); setAdrag(false); if (!attaching) addFiles(e.dataTransfer.files) }
+  function removeAttach(i) { setAttachList((l) => l.filter((_, idx) => idx !== i)) }
+  // 체크박스를 켜면 이미 첨부된 '이번 문서만 참고' 자료들을 실제로 지식베이스에 저장 + 태그 갱신
+  async function onToggleSaveKb(checked) {
+    setSaveToKb(checked)
+    if (!checked) return  // 해제: 이미 저장된 건 그대로 두고, 이후 첨부만 임시 처리
+    const temps = attachList.filter((a) => !a.saved && a.file)
+    if (!temps.length) return
+    setAttachErr(''); setAttaching(true)
+    for (const t of temps) {
+      try {
+        const r = await uploadKnowledge(t.file)
+        setAttachList((l) => l.map((a) => (a.name === t.name && !a.saved ? { name: r.name, saved: true } : a)))
+      } catch (e) { setAttachErr(`${t.name}: ${e.message}`) }
+    }
+    setAttaching(false)
+  }
+  const ephemeralText = attachList.filter((a) => !a.saved && a.text).map((a) => `[${a.name}]\n${a.text}`).join('\n\n')
   if (loading) return <GeneratingOverlay filename={form.filename} fields={form.fields.length} />
   function saveName() {
     setEditing(false)
@@ -1147,30 +1291,37 @@ function ConceptStep({ form, concept, setConcept, onGenerate, onBack, onPrev, lo
 
       <div className="attach-box">
         <div className="row-between">
-          <label className="field-label" style={{ margin: 0 }}>📎 참고 자료 첨부 <span className="hint">(선택 · md·txt·PDF)</span></label>
+          <label className="field-label" style={{ margin: 0 }}>📎 참고 자료 첨부 <span className="hint">(선택 · 여러 개 · md·txt·PDF)</span></label>
           <label className="attach-save">
-            <input type="checkbox" checked={saveToKb}
-              onChange={(e) => setSaveToKb(e.target.checked)} disabled={!!attach} />
+            <input type="checkbox" checked={saveToKb} onChange={(e) => onToggleSaveKb(e.target.checked)} />
             내 지식 베이스에 저장
           </label>
         </div>
         {attachErr && <div className="alert" style={{ marginTop: 8 }}>⚠ {attachErr}</div>}
-        {attach ? (
-          <div className="attach-chip">
-            <span>📄 {attach.name}</span>
-            <span className={`tag ${attach.saved ? 'tag-save' : 'tag-temp'}`}>
-              {attach.saved ? '지식 베이스 저장됨' : '이번 문서에만 참고'}
-            </span>
-            <button className="attach-x" title="첨부 제거" onClick={() => setAttach(null)}>✕</button>
-          </div>
-        ) : (
-          <label className="attach-btn">
-            {attaching ? '읽는 중…' : (saveToKb ? '＋ 파일 선택 (지식 베이스에 저장)' : '＋ 파일 선택 (이번 문서에만 참고)')}
-            <input type="file" accept=".md,.txt,.pdf" hidden disabled={attaching} onChange={onAttach} />
+        <div className={`kb-drop ${adrag ? 'on' : ''}`} style={{ marginTop: 8 }}
+          onDragOver={(e) => { e.preventDefault(); setAdrag(true) }}
+          onDragLeave={() => setAdrag(false)} onDrop={onAttachDrop}>
+          📥 파일을 <b>끌어다 놓거나</b>
+          <label className="kb-drop-link">{attaching ? '읽는 중…' : '＋ 파일 선택'}
+            <input type="file" accept=".md,.txt,.pdf" multiple hidden disabled={attaching} onChange={onAttachPick} />
           </label>
+          <span className="hint">{saveToKb ? '지식 베이스에 저장' : '이번 문서에만 참고'} · 여러 개 가능</span>
+        </div>
+        {attachList.length > 0 && (
+          <div className="attach-list">
+            {attachList.map((a, i) => (
+              <div className="attach-chip" key={a.name + i}>
+                <span>📄 {a.name}</span>
+                <span className={`tag ${a.saved ? 'tag-save' : 'tag-temp'}`}>
+                  {a.saved ? '지식 베이스 저장됨' : '이번 문서에만 참고'}
+                </span>
+                <button className="attach-x" title="제거" onClick={() => removeAttach(i)}>✕</button>
+              </div>
+            ))}
+          </div>
         )}
         <p className="hint" style={{ marginTop: 6 }}>
-          체크하면 영구 저장되어 이후 생성에도 쓰이고, 해제하면 이번 문서 생성에만 참고합니다.
+          체크하면 영구 저장(이후 생성에도 사용), 해제하면 이번 문서 생성에만 참고합니다.
         </p>
       </div>
 
@@ -1178,7 +1329,7 @@ function ConceptStep({ form, concept, setConcept, onGenerate, onBack, onPrev, lo
         <button className="btn ghost" onClick={onPrev} disabled={loading}>← 이전</button>
         <button className="btn ghost" onClick={onBack} disabled={loading}>대시보드</button>
         <button className="btn" style={{ marginLeft: 'auto' }}
-          onClick={() => onGenerate(attach && !attach.saved ? attach.text : null)}
+          onClick={() => onGenerate(ephemeralText || null)}
           disabled={loading || !concept.trim()}>
           {loading ? '생성 중… (로컬 LLM)' : '문서 생성'}
         </button>

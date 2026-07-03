@@ -66,3 +66,4 @@ docs/*.pdf
 
 # OS/에디터
 .DS_Store
+docs/*.zip

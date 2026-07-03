@@ -48,6 +48,43 @@ _DOWNLOADS = {
     "최종기획서_뚝딱.pdf": "application/pdf",
     "선급유지증명서_발급신청서.pdf": "application/pdf",
     "프로젝트_최종기획서_뚝딱.pdf": "application/pdf",
+    "프로젝트_최종기획서_뚝딱.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "개발과정_기술스택_뚝딱.pdf": "application/pdf",
+    "요구사항정의서_추가항목_뚝딱.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "요구사항정의서_추가항목_뚝딱.pdf": "application/pdf",
+    "견적서_데모.pdf": "application/pdf",
+    "발표_완전정복_뚝딱.pdf": "application/pdf",
+    "메뉴구조도_뚝딱.png": "image/png",
+    "한국선급_검사신청서_데모.pdf": "application/pdf",
+    "한국선급_기자재검사신청서_데모.pdf": "application/pdf",
+    "한국선급_기술지침적용확인서_데모.pdf": "application/pdf",
+    "견적서_RAG데모.pdf": "application/pdf",
+    "공급자정보확인서_RAG데모.pdf": "application/pdf",
+    "미래솔루션_회사정보.pdf": "application/pdf",
+    "뚝딱컴퍼니_회사정보.pdf": "application/pdf",
+    "거래명세서_RAG데모.pdf": "application/pdf",
+    "개발과정_트러블슈팅_뚝딱.pdf": "application/pdf",
+    "개발과정_트러블슈팅_뚝딱.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "트러블슈팅_쉬운설명_뚝딱.pdf": "application/pdf",
+    "트러블슈팅_쉬운설명_뚝딱.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "뚝딱_인수인계_CLAUDE.md": "text/markdown; charset=utf-8",
+    "뚝딱_소스코드.zip": "application/zip",
+    "트러블슈팅_임베딩_beforeafter.png": "image/png",
+    "트러블슈팅_검색품질_beforeafter.png": "image/png",
+    "트러블슈팅_NaN_beforeafter.png": "image/png",
+    "vscode_임베딩_diff.png": "image/png",
+    "vscode_NaN_diff.png": "image/png",
+    "vscode_검색품질_diff.png": "image/png",
+    "vscode_글씨맞춤_diff.png": "image/png",
+    "vscode_검색품질_원인.png": "image/png",
+    "vscode_임베딩_원인.png": "image/png",
+    "vscode_임베딩_원인_에러로그.png": "image/png",
+    "발표대본_트러블슈팅_뚝딱.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "팀원별_역할기술_뚝딱.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "팀원별_코드딥다이브_뚝딱.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "팀원별_코드딥다이브_뚝딱.pdf": "application/pdf",
+    "뚝딱_마스터_인수인계.md": "text/markdown; charset=utf-8",
+    "뚝딱_마스터_인수인계.pdf": "application/pdf",
 }
 
 
@@ -116,6 +153,27 @@ async def login(req: LoginRequest) -> dict:
     if not _verify_pw(req.password or "", auth[2]):
         raise HTTPException(401, "비밀번호가 올바르지 않습니다.")
     return {"user_id": auth[0], "email": email, "name": auth[1], "db": db.enabled()}
+
+
+class ChangeNameRequest(BaseModel):
+    name: str
+
+
+@router.post("/auth/change-name")
+async def change_name(req: ChangeNameRequest,
+                      x_user_email: str | None = Header(default=None)) -> dict:
+    """로그인 사용자의 표시 이름 변경."""
+    email = _email(x_user_email)
+    if not email:
+        raise HTTPException(401, "로그인이 필요합니다.")
+    nm = (req.name or "").strip()
+    if not nm:
+        raise HTTPException(400, "이름을 입력하세요.")
+    if len(nm) > 50:
+        raise HTTPException(400, "이름은 50자 이하여야 합니다.")
+    if not db.update_name(email, nm):
+        raise HTTPException(500, "이름 변경에 실패했습니다.")
+    return {"ok": True, "name": nm}
 
 
 class ChangePwRequest(BaseModel):
@@ -266,8 +324,8 @@ async def upload_knowledge(file: UploadFile = File(...),
     if not file.filename:
         raise HTTPException(400, "파일이 없습니다.")
     data = await file.read()
-    if len(data) > 60 * 1024 * 1024:
-        raise HTTPException(413, "파일은 60MB 이하만 가능합니다.")
+    if len(data) > 500 * 1024 * 1024:
+        raise HTTPException(413, "파일은 500MB 이하만 가능합니다.")
     cat = (category or "").strip() or None
     if cat:  # 커스텀 카테고리 허용 — 하위폴더로 쓰이므로 안전 문자만
         import re as _re
@@ -320,8 +378,8 @@ async def extract_knowledge(file: UploadFile = File(...),
     if not file.filename:
         raise HTTPException(400, "파일이 없습니다.")
     data = await file.read()
-    if len(data) > 60 * 1024 * 1024:
-        raise HTTPException(413, "파일은 60MB 이하만 가능합니다.")
+    if len(data) > 500 * 1024 * 1024:
+        raise HTTPException(413, "파일은 500MB 이하만 가능합니다.")
     try:
         text = orchestrator.extract_text(file.filename, data)
     except ValueError as e:

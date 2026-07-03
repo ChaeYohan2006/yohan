@@ -19,7 +19,9 @@ from app.schemas.generation import FilledField
 _TRUTHY = {"y", "yes", "true", "1", "예", "o", "on", "check", "checked", "v", "✓"}
 
 # 한글 TTF 후보 (있으면 우선 사용, 없으면 내장 'korea' 폴백)
+_BUNDLED_NANUM = Path(__file__).resolve().parents[2] / "assets" / "fonts" / "NanumGothic.ttf"
 _KOREAN_TTF_CANDIDATES = [
+    str(_BUNDLED_NANUM),                                         # 번들 나눔고딕 (최우선·OFL)
     r"C:\Windows\Fonts\malgun.ttf",                              # 맑은고딕 (Windows)
     "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",          # 나눔고딕 (Linux)
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",   # Noto CJK
@@ -138,9 +140,15 @@ class PDFInjector:
             # TTF: 실제 글자 폭으로 정확히 측정 (영문 비례폭 포함)
             while size > 6.0 and self._measure_font.text_length(text, fontsize=size) > box_w:
                 size -= 0.5
+            too_long = self._measure_font.text_length(text, fontsize=size) > box_w
         else:
             # 내장 CJK 폰트는 영문도 전각이라 모든 글자를 ~1em 으로 보수 추정
             size = max(6.0, min(size, box_w / max(len(text), 1)))
+            too_long = size * max(len(text), 1) > box_w
+        if too_long:
+            # 최소 크기로도 한 줄에 안 들어가면 → 칸 밖으로 넘기지 않고 다음 줄로 줄바꿈
+            self._draw_paragraph(page, rect, text)
+            return
         baseline = rect.y1 - max(4.0, (rect.y1 - rect.y0 - size) / 2)
         self._clear(page, rect)  # 값칸의 기존 안내문(placeholder) 가리기
         page.insert_text((rect.x0 + 2, baseline), text, fontname=self.fontname,
@@ -156,25 +164,49 @@ class PDFInjector:
             pass
 
     def _draw_paragraph(self, page, rect: fitz.Rect, text: str) -> None:
-        """멀티라인 박스: 글자 크기를 줄여가며 박스에 맞게 한 번에 그린다.
+        """멀티라인 박스: 좌측 정렬 + 세로 가운데 정렬(줄간격 여유)로 그린다.
 
-        insert_textbox 는 오버플로우 시 음수를 반환하고 '아무것도 그리지 않으므로'
-        반환값이 0 이상이 될 때까지 폰트를 줄이는 재시도가 안전하다(겹침 없음).
+        일반 문서처럼 글은 왼쪽에서 시작하고, 줄들을 칸 세로 가운데에 배치한다.
+        박스 높이를 넘지 않을 때까지 폰트를 줄이며 줄바꿈한다.
         """
         self._clear(page, rect)  # 값칸의 기존 안내문 가리기
-        box = fitz.Rect(rect.x0 + 3, rect.y0 + 2, rect.x1 - 3, rect.y1 - 2)
+        pad_x = 4.0
+        box_w = max(rect.x1 - rect.x0 - 2 * pad_x, 1.0)
+        box_h = rect.y1 - rect.y0
+        line_factor = 1.5  # 줄 간격(여유)
         size = float(self.font_size)
-        while size >= 5.0:
-            rc = page.insert_textbox(
-                box, text, fontname=self.fontname, fontfile=self.fontfile,
-                fontsize=size, align=fitz.TEXT_ALIGN_LEFT,
-            )
-            if rc >= 0:  # 다 들어감
-                return
+        while size > 5.0:
+            lines = self._wrap_lines(text, box_w, size)
+            if len(lines) * size * line_factor <= box_h - 2:
+                break
             size -= 0.5
-        # 최소 크기로도 넘치면 그 크기로 그림(드물게 일부 잘릴 수 있음)
-        page.insert_textbox(box, text, fontname=self.fontname, fontfile=self.fontfile,
-                            fontsize=5.0, align=fitz.TEXT_ALIGN_LEFT)
+        lines = self._wrap_lines(text, box_w, size)
+        lh = size * line_factor
+        ascent = size * 0.78
+        # 실제 글자 블록 높이 = (줄 사이 간격) + 한 줄 높이 (마지막 줄 뒤 여백 제외)
+        block_h = (len(lines) - 1) * lh + size
+        block_top = rect.y0 + max(1.0, (box_h - block_h) / 2)  # 세로 정가운데
+        for i, ln in enumerate(lines):
+            baseline = block_top + ascent + lh * i
+            page.insert_text((rect.x0 + pad_x, baseline), ln, fontname=self.fontname,
+                             fontfile=self.fontfile, fontsize=size)
+
+    def _wrap_lines(self, text: str, box_w: float, size: float) -> list:
+        """폭에 맞게 줄바꿈한 줄 목록(개행문자 존중, 필요 시 글자 단위 강제 줄바꿈)."""
+        out, cur = [], ""
+        for ch in text:
+            if ch == "\n":
+                out.append(cur); cur = ""; continue
+            if self._measure_font is not None:
+                over = cur and self._measure_font.text_length(cur + ch, fontsize=size) > box_w
+            else:
+                over = cur and (len(cur) + 1) * size > box_w
+            if over:
+                out.append(cur); cur = ch
+            else:
+                cur += ch
+        out.append(cur)
+        return out or [""]
 
     @staticmethod
     def _set_widget_value(widget, val: str, is_checkbox: bool) -> None:
