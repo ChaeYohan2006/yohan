@@ -1,4 +1,4 @@
-"""RAG 파이프라인 — 담당: 박은선.
+""" # RAG 파이프라인 — 담당: 박은선.
 
 벡터스토어: Qdrant(임베디드 로컬, path 모드 → 서버 불필요).
 임베딩: BGE-M3(1024d, dense) via Ollama + BM25(sparse) via fastembed.
